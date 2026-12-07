@@ -1,4 +1,4 @@
-"""Allocate scarce geothermal heat jointly across district-heating networks.
+"""Allocate geothermal heat to district-heating networks and summarise regions.
 
 Only feasible network–cell edges are stored. Each connected component is solved
 twice: first for maximum served demand, then for minimum annual heat cost at
@@ -11,22 +11,39 @@ import _schemas
 import geopandas as gpd
 import numpy as np
 import pandas as pd
-from _heat import (
-    DEMAND_COLUMN,
-    METRIC_CRS,
-    assign_cell_regions,
-    read_raster,
-    write_raster,
-)
+from _aggregation import aggregate_heat_output
+from _schemas import DEMAND_COLUMN
+from _spatial import read_raster, write_raster
 from scipy.optimize import linprog
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
 
-def assign_network_regions(networks, regions):
+def assign_cell_regions(cells, regions):
+    """Assign centres to regions, breaking boundary/overlap ties by region ID.
+
+    This ownership defines which source cells may supply each consumer region
+    when cross-region supply is disabled.
+    """
+    regions = regions.to_crs(cells.crs)[["shape_id", "geometry"]].copy()
+    regions["shape_id"] = regions.shape_id.astype(str)
+    matches = gpd.sjoin(
+        cells[["geometry"]], regions, how="left", predicate="intersects"
+    )
+    return (
+        matches.sort_values("shape_id")
+        .groupby(level=0)
+        .shape_id.first()
+        .reindex(cells.index)
+    )
+
+
+def assign_network_regions(networks, regions, projected_crs):
     """Assign network centroids, with an intersecting-region fallback for gaps."""
-    networks = networks.to_crs(METRIC_CRS).reset_index(drop=True)
-    regions = regions.to_crs(METRIC_CRS).sort_values("shape_id").reset_index(drop=True)
+    networks = networks.to_crs(projected_crs).reset_index(drop=True)
+    regions = (
+        regions.to_crs(projected_crs).sort_values("shape_id").reset_index(drop=True)
+    )
     centroids = networks[["geometry"]].copy()
     # FIXME: centroid attribution is inexpensive but does not split networks
     # across region boundaries. Consider demand-weighted polygon allocation.
@@ -53,7 +70,13 @@ def assign_network_regions(networks, regions):
 
 
 def candidate_edges(
-    networks, regions, lcoh, potential, buffer_km, allow_cross_region_supply
+    networks,
+    regions,
+    lcoh,
+    potential,
+    buffer_km,
+    allow_cross_region_supply,
+    projected_crs,
 ):
     """Find nearby feasible cells, optionally restricted to each consumer's region."""
     valid = (
@@ -66,10 +89,10 @@ def candidate_edges(
         {"cell_id": row * potential.sizes["x"] + col},
         geometry=gpd.points_from_xy(potential.x.values[col], potential.y.values[row]),
         crs=potential.rio.crs,
-    ).to_crs(METRIC_CRS)
+    ).to_crs(projected_crs)
     if cells.empty or networks.empty:
         return np.empty((0, 2), dtype=np.int64)
-    polygons = networks.to_crs(METRIC_CRS).geometry
+    polygons = networks.to_crs(projected_crs).geometry
     # GEOS dwithin tests the buffer relationship without materializing buffers
     # of detailed network boundaries (which otherwise dominate time and RAM).
     network_index, cell_index = cells.sindex.query(
@@ -77,7 +100,7 @@ def candidate_edges(
     )
     if not allow_cross_region_supply:
         cell_regions = assign_cell_regions(cells, regions).to_numpy()
-        local = cell_regions[cell_index] == networks.region_id.to_numpy()[network_index]
+        local = cell_regions[cell_index] == networks.shape_id.to_numpy()[network_index]
         network_index, cell_index = network_index[local], cell_index[local]
     edges = np.column_stack([network_index, cells.cell_id.to_numpy()[cell_index]])
     return edges[np.lexsort((edges[:, 1], edges[:, 0]))]
@@ -166,16 +189,15 @@ def solve_allocation(edges, demand, capacity, cost):
 
 
 def main():
-    """Write allocated heat rasters and cell-to-network supply links."""
+    """Allocate heat, write supply links and rasters, and summarise regions."""
+    projected_crs = _schemas.validate_projected_crs(snakemake.params.projected_crs)
     networks = (
         _schemas.HeatNetworksSchema.validate(gpd.read_parquet(snakemake.input.networks))
         .sort_values("area_id", kind="stable")
         .reset_index(drop=True)
     )
-    regions = _schemas.ShapeSchema.validate(gpd.read_parquet(snakemake.input.shapes))
-    if "shape_class" in regions:
-        regions = regions[regions.shape_class != "maritime"]
-    networks["region_id"] = assign_network_regions(networks, regions)
+    regions = _schemas.validate_land_shapes(gpd.read_parquet(snakemake.input.shapes))
+    networks["shape_id"] = assign_network_regions(networks, regions, projected_crs)
     lcoh, potential = map(
         read_raster, [snakemake.input.lcoh, snakemake.input.potential]
     )
@@ -186,6 +208,7 @@ def main():
         potential,
         snakemake.params.buffer_km,
         snakemake.params.allow_cross_region_supply,
+        projected_crs,
     )
     flow = solve_allocation(
         edges,
@@ -200,14 +223,14 @@ def main():
     centres = gpd.GeoSeries(
         gpd.points_from_xy(potential.x.values[col], potential.y.values[row]),
         crs=potential.rio.crs,
-    ).to_crs(METRIC_CRS)
+    ).to_crs(projected_crs)
     distances = centres.distance(
-        networks.to_crs(METRIC_CRS).geometry.iloc[ni], align=False
+        networks.to_crs(projected_crs).geometry.iloc[ni], align=False
     ).to_numpy()
     ledger = pd.DataFrame(
         {
             "area_id": networks.area_id.to_numpy()[ni],
-            "region_id": networks.region_id.to_numpy()[ni],
+            "shape_id": networks.shape_id.to_numpy()[ni],
             "cell_id": ci,
             "network_distance_m": distances,
             "row": row,
@@ -231,12 +254,28 @@ def main():
     allocated = potential.copy(data=np.where(valid, used, np.nan))
     fraction = potential.copy(
         data=np.divide(
-            used, potential.values, out=np.full_like(used, np.nan), where=valid
+            used,
+            potential.values,
+            out=np.full_like(used, np.nan, dtype=float),
+            where=valid,
         )
     )
     # Preserve floating-point precision for conservation across thousands of networks.
     write_raster(allocated, snakemake.output.allocated, "MWh_th/year")
     write_raster(fraction, snakemake.output.fraction, "1")
+
+    aggregate_heat_output(
+        shapes=snakemake.input.shapes,
+        allocations=snakemake.output.allocations[0],
+        capex_path=snakemake.input.capex,
+        allocated_path=snakemake.output.allocated,
+        lcoh_path=snakemake.input.lcoh,
+        max_depth_m=snakemake.params.scenario["resource"]["max_depth_m"],
+        geoparquet=snakemake.output.geoparquet,
+        lcoh_fig=snakemake.output.lcoh_fig,
+        potential_fig=snakemake.output.potential_fig,
+        regional_fig=snakemake.output.regional_fig,
+    )
 
 
 if __name__ == "__main__":

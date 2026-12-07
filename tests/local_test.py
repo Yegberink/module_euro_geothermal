@@ -4,6 +4,7 @@ These tests use the power configuration, without external heat-network
 or eligibility inputs. Run explicitly; the integration CI task does not include them.
 """
 
+import shutil
 import subprocess
 from pathlib import Path
 from urllib.request import urlretrieve
@@ -37,12 +38,18 @@ def test_full_run(module_path: Path, interface: dict, shapes: str, tmp_path):
     config = yaml.safe_load(
         (module_path / "tests/integration/test_config.yaml").read_text()
     )["module_geothermal"]
+    curves = module_path / "resources/user/efficiency_curves"
+    curves.mkdir(parents=True, exist_ok=True)
+    for cycle in config["which_cycles"]:
+        name = f"{cycle}_efficiency_curves.csv"
+        if not (curves / name).exists():
+            shutil.copyfile(module_path / "examples" / name, curves / name)
     config_path = tmp_path / "config.yaml"
     config_path.write_text(yaml.safe_dump(config))
     result_path = (
-        interface["pathvars"]["results"]["geothermal_regions"]["default"]
+        interface["pathvars"]["results"]["power_regions"]["default"]
         .replace("<results>", "results")
-        .format(shapes=shapes)
+        .format(shapes=shapes, scenario="medium")
     )
     command = ["snakemake", "--use-conda", "--cores", "4", result_path]
     command += ["--configfile", str(config_path)]

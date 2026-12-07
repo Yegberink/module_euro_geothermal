@@ -9,55 +9,111 @@ from pyproj import CRS
 DEMAND_COLUMN = "heat_potential_mwh_per_year"
 
 
+class EfficiencyCurveSchema(pa.DataFrameModel):
+    """Temperature-dependent conversion efficiencies for one cycle."""
+
+    temperature_celsius: float = pa.Field(unique=True)
+    efficiency: float = pa.Field()
+
+    class Config:
+        strict = True
+        coerce = True
+
+    @pa.check("temperature_celsius", "efficiency")
+    def finite_values(cls, values):
+        return np.isfinite(values)
+
+    @pa.check("efficiency")
+    def valid_efficiency(cls, values):
+        return (values >= 0) & (values <= 1)
+
+    @pa.dataframe_check
+    def enough_points(cls, df):
+        return len(df) >= 2
+
+    @pa.check("temperature_celsius")
+    def increasing_temperatures(cls, values):
+        return np.all(np.diff(values) > 0)
+
+
+def load_efficiency_curve_csv(csv_path, cycle):
+    """Read and validate a cycle curve before interpolation."""
+    try:
+        df = EfficiencyCurveSchema.validate(pd.read_csv(csv_path), lazy=True)
+    except (OSError, ValueError, pa.errors.SchemaError, pa.errors.SchemaErrors) as exc:
+        raise ValueError(
+            f"Invalid efficiency curve for {cycle!r} in {csv_path}: {exc}"
+        ) from exc
+    return df.temperature_celsius.to_numpy(), df.efficiency.to_numpy()
+
+
 def _valid_geometry(series):
     return series.notna() & ~series.is_empty & series.is_valid
 
 
-class ShapeSchema:
-    """Contract for user-provided aggregation polygons."""
+class PolygonSchema(pa.DataFrameModel):
+    """Shared geometry and CRS requirements for user-provided polygons."""
 
-    schema = pa.DataFrameSchema(
-        {
-            "shape_id": pa.Column(str, unique=True, coerce=True),
-            "geometry": pa.Column(checks=pa.Check(_valid_geometry)),
-        },
-        strict=False,
-        coerce=True,
-    )
+    geometry: gpd.array.GeometryDtype = pa.Field()
 
-    @classmethod
-    def validate(cls, df):
-        """Validate tabular, CRS, and polygon-geometry requirements."""
-        if not isinstance(df, gpd.GeoDataFrame):
-            raise TypeError("Shapes must be supplied as a GeoDataFrame.")
-        if df.crs is None:
-            raise ValueError("Shapes must declare a coordinate reference system (CRS).")
-        validated = cls.schema.validate(df)
-        polygon_types = validated.geometry.geom_type.isin({"Polygon", "MultiPolygon"})
-        if not polygon_types.all():
-            raise ValueError(
-                "Shapes must contain only Polygon or MultiPolygon geometry."
-            )
-        return validated
+    class Config:
+        strict = False
+        coerce = True
+
+    @pa.check("geometry")
+    def valid_polygons(cls, geometry):
+        return _valid_geometry(geometry) & geometry.geom_type.isin(
+            ["Polygon", "MultiPolygon"]
+        )
+
+    @pa.dataframe_check
+    def declared_crs(cls, df):
+        return isinstance(df, gpd.GeoDataFrame) and df.crs is not None
 
 
-class HeatNetworksSchema(ShapeSchema):
+class ShapeSchema(PolygonSchema):
+    """Contract for selected land aggregation polygons."""
+
+    shape_id: str = pa.Field(unique=True)
+    shape_class: str = pa.Field()
+
+    @pa.check("shape_class")
+    def land_only(cls, values):
+        return values == "land"
+
+    @pa.dataframe_check
+    def has_land_regions(cls, df):
+        return not df.empty
+
+
+def validate_land_shapes(df):
+    """Select land rows explicitly, then validate them with the shape model."""
+    if "shape_class" not in df:
+        raise ValueError("Shapes must include a shape_class column.")
+    return ShapeSchema.validate(df.loc[df["shape_class"] == "land"].copy())
+
+
+class HeatNetworksSchema(PolygonSchema):
     """Network polygons with unique IDs and finite, nonnegative annual demand."""
 
-    schema = ShapeSchema.schema.rename_columns({"shape_id": "area_id"}).add_columns(
-        {
-            DEMAND_COLUMN: pa.Column(
-                float,
-                checks=pa.Check(
-                    lambda s: np.isfinite(s) & (s >= 0),
-                    error="Network heat demand must be finite and nonnegative.",
-                    ignore_na=False,
-                ),
-                nullable=True,
-                coerce=True,
-            )
-        }
-    )
+    area_id: str = pa.Field(unique=True)
+    heat_potential_mwh_per_year: float = pa.Field()
+
+    @pa.check(DEMAND_COLUMN)
+    def valid_demand(cls, demand):
+        return np.isfinite(demand) & (demand >= 0)
+
+
+def validate_projected_crs(value):
+    """Require metre-based projected coordinates for distances and buffers."""
+    crs = CRS.from_user_input(value)
+    if (
+        not crs.is_projected
+        or not crs.axis_info
+        or any(axis.unit_conversion_factor != 1 for axis in crs.axis_info[:2])
+    ):
+        raise ValueError("crs.projected must be a projected CRS with metre units.")
+    return crs
 
 
 def validate_source_grid(source):
@@ -137,43 +193,55 @@ def validate_fractions(values):
         raise ValueError("Area fractions must be finite and within [0,1].")
 
 
-class GeothermalRegionsSchema:
-    schema = pa.DataFrameSchema(
-        {
-            "region_id": pa.Column(str, coerce=True),
-            "category": pa.Column(
-                str, checks=pa.Check(lambda s: s.isin(["power", "heat", "contested"]))
-            ),
-            "carrier": pa.Column(
-                str, checks=pa.Check(lambda s: s.isin(["power", "heat"]))
-            ),
-            "technology": pa.Column(str, coerce=True),
-            "price_bin": pa.Column(str, coerce=True),
-            "bin_left": pa.Column(float, nullable=True, coerce=True),
-            "bin_right": pa.Column(float, nullable=True, coerce=True),
-            "potential": pa.Column(float, nullable=True, coerce=True),
-            "potential_unit": pa.Column(
-                str, checks=pa.Check(lambda s: s.isin(["MW_e", "MWh_th/year"]))
-            ),
-            "mean_specific_capex_power": pa.Column(float, nullable=True, coerce=True),
-            "mean_specific_capex_heat": pa.Column(float, nullable=True, coerce=True),
-            "mean_network_distance_m": pa.Column(
-                float, checks=pa.Check(lambda s: s >= 0), nullable=True, coerce=True
-            ),
-            "n_cells": pa.Column(int, coerce=True),
-            "geometry": pa.Column(checks=pa.Check(_valid_geometry)),
-        },
-        strict=True,
-        ordered=True,
-        coerce=True,
-    )
+class GeothermalRegionsSchema(pa.DataFrameModel):
+    """Ordered regional results shared by power, heat, and combined outputs."""
+
+    shape_id: str = pa.Field()
+    category: str = pa.Field()
+    carrier: str = pa.Field()
+    technology: str = pa.Field()
+    price_bin: str = pa.Field()
+    bin_left: float = pa.Field(nullable=True)
+    bin_right: float = pa.Field(nullable=True)
+    potential: float = pa.Field(nullable=True)
+    potential_unit: str = pa.Field()
+    mean_specific_capex_power: float = pa.Field(nullable=True)
+    mean_specific_capex_heat: float = pa.Field(nullable=True)
+    mean_network_distance_m: float = pa.Field(nullable=True)
+    n_cells: int = pa.Field()
+    geometry: gpd.array.GeometryDtype = pa.Field()
+
+    class Config:
+        strict = True
+        ordered = True
+        coerce = True
+
+    @pa.check("category")
+    def valid_category(cls, values):
+        return values.isin(["power", "heat", "contested"])
+
+    @pa.check("carrier")
+    def valid_carrier(cls, values):
+        return values.isin(["power", "heat"])
+
+    @pa.check("potential_unit")
+    def valid_potential_unit(cls, values):
+        return values.isin(["MW_e", "MWh_th/year"])
+
+    @pa.check("mean_network_distance_m")
+    def nonnegative_distance(cls, values):
+        return values >= 0
+
+    @pa.check("geometry")
+    def valid_geometry(cls, values):
+        return _valid_geometry(values)
 
 
 def empty_geothermal_regions(crs=None) -> gpd.GeoDataFrame:
     df = pd.DataFrame(
         {
             name: pd.Series(dtype=str(column.dtype))
-            for name, column in GeothermalRegionsSchema.schema.columns.items()
+            for name, column in GeothermalRegionsSchema.to_schema().columns.items()
             if name != "geometry"
         }
     )

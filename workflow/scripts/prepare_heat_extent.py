@@ -8,19 +8,19 @@ import _schemas
 import geopandas as gpd
 import numpy as np
 import xarray as xr
-from _heat import METRIC_CRS
 from shapely.geometry import box
 
 
 def main():
     """Write only when the required grid window changes, not for demand edits."""
+    projected_crs = _schemas.validate_projected_crs(snakemake.params.projected_crs)
     networks = (
         _schemas.HeatNetworksSchema.validate(gpd.read_parquet(snakemake.input.networks))
         .sort_values("area_id", kind="stable")
         .reset_index(drop=True)
-        .to_crs(METRIC_CRS)
+        .to_crs(projected_crs)
     )
-    shapes = _schemas.ShapeSchema.validate(gpd.read_parquet(snakemake.input.shapes))
+    shapes = _schemas.validate_land_shapes(gpd.read_parquet(snakemake.input.shapes))
     with xr.open_dataset(snakemake.input.nc) as ds:
         _schemas.validate_source_grid(ds)
         crs = ds.attrs["crs"]
@@ -32,7 +32,7 @@ def main():
             minx, miny, maxx, maxy = networks.total_bounds
             pad = snakemake.params.buffer_km * 1000
             envelope = gpd.GeoSeries(
-                [box(minx - pad, miny - pad, maxx + pad, maxy + pad)], crs=METRIC_CRS
+                [box(minx - pad, miny - pad, maxx + pad, maxy + pad)], crs=projected_crs
             ).segmentize(10000)
             bounds.append(envelope.to_crs(crs).total_bounds)
         bounds = np.asarray(bounds)

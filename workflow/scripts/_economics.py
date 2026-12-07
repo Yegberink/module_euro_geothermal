@@ -41,11 +41,11 @@ def resolve_drilling_curve_definition(curve_name, csv_path=None):
     spec = dict(DRILLING_CURVES[curve_name])
     if spec["curve_type"] != "csv_fit_usd":
         return spec
-    # Headerless depth (m), cost (million source-year USD per well) data.
-    df = pd.read_csv(csv_path, header=None)
+    # Units and baseline references are documented in internal/README.md.
+    df = pd.read_csv(csv_path)
 
-    depth_m = df.iloc[:, 0].to_numpy(dtype=float)
-    costs = df.iloc[:, 1].to_numpy(dtype=float)
+    depth_m = df["depth_m"].to_numpy(dtype=float)
+    costs = df["cost_musd_per_well"].to_numpy(dtype=float)
 
     p0 = (1e5, max(np.polyfit(depth_m, costs, 2)[0], 1e-12), 5e5)
     coeffs, _ = curve_fit(_log_quadratic_cost_musd, depth_m, costs, p0=p0, maxfev=10000)

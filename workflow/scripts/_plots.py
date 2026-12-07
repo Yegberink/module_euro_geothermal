@@ -5,6 +5,8 @@ module. Keeping the rendering here makes the set of workflow figures explicit
 and prevents plotting dependencies from leaking into calculation code.
 """
 
+import hashlib
+
 import geopandas as gpd
 import matplotlib
 import numpy as np
@@ -17,8 +19,6 @@ from rasterio.features import geometry_mask
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-TECH_LABELS = {"orc": "ORC", "flash": "Flash", "kalina": "Kalina"}
-TECH_COLORS = {"orc": "#0072B2", "flash": "#E69F00", "kalina": "#009E73"}
 PANEL_LETTERS = "abcdefghijklmnopqrstuvwxyz"
 LCOE_CMAP = "YlOrBr_r"
 LCOE_COLORBAR_CUTOFF = 600.0
@@ -40,6 +40,12 @@ BASE_STYLE = {
     "xtick.labelsize": 11,
     "ytick.labelsize": 11,
 }
+
+
+def technology_color(cycle):
+    """Derive a stable colour from the configured cycle name."""
+    hue = int.from_bytes(hashlib.sha256(cycle.encode()).digest()[:4], "big") / 2**32
+    return matplotlib.colors.hsv_to_rgb((hue, 0.65, 0.8))
 
 
 def write_blank_figure(path, figsize=(6, 4)) -> None:
@@ -139,13 +145,14 @@ def make_resource_overview(
     cycles,
     out_path,
     shapes_path,
-    max_depth,
+    max_depth_m,
     *,
     potential=False,
     selection_costs=None,
     heat=False,
     regions=None,
     reference_grid=None,
+    winner_values=None,
 ):
     """Render cost and potential overviews with the same map layout."""
     if not cycles:
@@ -162,7 +169,8 @@ def make_resource_overview(
         write_blank_figure(out_path)
         return
 
-    panels = cycles if heat else list(TECH_LABELS) + ["winner"]
+    winner_panel = object()
+    panels = list(cycles) if heat else list(cycles) + [winner_panel]
     ncols = 2 if len(panels) > 1 else 1
     nrows = int(np.ceil(len(panels) / ncols))
     if regions is None or reference_grid is not None:
@@ -191,9 +199,7 @@ def make_resource_overview(
             axes.append(fig.add_axes([x0, y0, panel_w / fig_w, panel_h / fig_h]))
         lcoe_cmap = plt.get_cmap(LCOE_CMAP).copy()
         lcoe_cmap.set_bad((0, 0, 0, 0))
-        winner_cmap = ListedColormap(
-            [TECH_COLORS[c] for c in cycles if c in TECH_COLORS]
-        )
+        winner_cmap = ListedColormap([technology_color(c) for c in cycles])
         winner_cmap.set_bad((0, 0, 0, 0))
 
         scale = (1e6 if heat else 1000.0) if potential else 1.0
@@ -205,6 +211,8 @@ def make_resource_overview(
             )
             for cycle in maps
         }
+        if regions is not None and potential and not heat:
+            plot_arrays[winner_panel] = np.asarray(winner_values, dtype=float) / scale
         if regions is not None:
             # Zero supply is distinct from positive potential on the color scale.
             plot_arrays = {
@@ -213,7 +221,7 @@ def make_resource_overview(
             }
         # Keep absent technologies visible, including when all data are unavailable.
         for panel in panels:
-            if panel != "winner" and panel not in plot_arrays:
+            if panel is not winner_panel and panel not in plot_arrays:
                 plot_arrays[panel] = np.full_like(
                     next(iter(plot_arrays.values())), np.nan
                 )
@@ -245,7 +253,7 @@ def make_resource_overview(
             selected = np.take_along_axis(
                 stack, np.maximum(winner, 0)[None, ...], axis=0
             )[0]
-            plot_arrays["winner"] = np.where(winner >= 0, selected, np.nan)
+            plot_arrays[winner_panel] = np.where(winner >= 0, selected, np.nan)
         elif not potential and not heat:
             winner = _winner_map({c: plot_arrays[c] for c in cycles}, cycles)
 
@@ -254,7 +262,7 @@ def make_resource_overview(
             _decorate_map(
                 ax, countries, extent, unavailable_color=LCOE_UNAVAILABLE_COLOR
             )
-            if panel == "winner" and not potential:
+            if panel is winner_panel and not potential:
                 ax.imshow(
                     np.where(winner >= 0, winner, np.nan),
                     origin="lower"
@@ -281,8 +289,8 @@ def make_resource_overview(
                 )
                 title = (
                     "Cheapest technology potential"
-                    if panel == "winner"
-                    else TECH_LABELS.get(panel, "Heat")
+                    if panel is winner_panel
+                    else ("Heat" if heat else panel)
                 )
             else:
                 ax.imshow(
@@ -299,13 +307,13 @@ def make_resource_overview(
                 )
                 title = (
                     "Cheapest technology potential"
-                    if panel == "winner"
-                    else ("Heat" if heat else TECH_LABELS.get(panel, panel.upper()))
+                    if panel is winner_panel
+                    else ("Heat" if heat else panel)
                 )
             ax.text(
                 0.02,
                 0.98,
-                f"{PANEL_LETTERS[idx]}) {title}",
+                f"{(PANEL_LETTERS[idx] if idx < len(PANEL_LETTERS) else str(idx + 1))}) {title}",
                 transform=ax.transAxes,
                 ha="left",
                 va="top",
@@ -353,18 +361,15 @@ def make_resource_overview(
         cbar.ax.tick_params(length=0, labelsize=11)
 
         handles = [
-            Patch(
-                facecolor=TECH_COLORS[c],
-                edgecolor="none",
-                label=TECH_LABELS.get(c, c.upper()),
-            )
+            Patch(facecolor=technology_color(c), edgecolor="none", label=c)
             for c in cycles
-            if c in TECH_COLORS
         ]
         if potential:
             handles = []
         depth_label = (
-            f"{max_depth / 1000:g} km" if max_depth >= 1000 else f"{max_depth:g} m"
+            f"{max_depth_m / 1000:g} km"
+            if max_depth_m >= 1000
+            else f"{max_depth_m:g} m"
         )
         handles.append(
             Patch(

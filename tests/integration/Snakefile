@@ -18,13 +18,27 @@ rule create_external_shapes:
         "curl --fail --silent --show-error --location --output {output:q} {params.url:q} 2> {log:q}"
 
 
+rule supply_efficiency_curve:
+    input:
+        "../../examples/{cycle}_efficiency_curves.csv",
+    output:
+        "resources/user/efficiency_curves/{cycle}_efficiency_curves.csv",
+    log:
+        "logs/supply_efficiency_curve_{cycle}.log",
+    conda:
+        "../../workflow/envs/module.yaml"
+    shell:
+        "cp {input:q} {output:q} > {log:q} 2>&1"
+
+
 # Import the module and configure it.
 module module_geothermal:
     pathvars:
         # Redirect specific user resources (inputs)
         shapes=rules.create_external_shapes.output[0],
+        efficiency_curves="resources/user/efficiency_curves/{cycle}_efficiency_curves.csv",
         # Redirect specific module results (outputs)
-        geothermal_regions="results/output/{shapes}/{scenario}/geothermal_regions.parquet",
+        power_regions="results/output/{shapes}/{scenario}/power_regions.parquet",
         # Redirect intermediate files that are internal to the module
         logs="resources/module/logs",
         resources="resources/module/resources",
@@ -43,6 +57,6 @@ use rule * from module_geothermal as module_geothermal_*
 rule all:
     default_target: True
     input:
-        "results/output/test/medium/geothermal_regions.parquet",
+        "results/output/test/medium/power_regions.parquet",
     message:
-        "A generic dry-run test case for the geothermal module."
+        "Integration test for the geothermal module."

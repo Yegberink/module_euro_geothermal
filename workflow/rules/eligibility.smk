@@ -1,28 +1,33 @@
-"""Align supplied area potential to the shared heat and power grid."""
+"""Resample the same area-potential input independently onto each branch's grid."""
 
-if ELIGIBILITY_ENABLED:
 
-    rule resample_eligibility:
-        input:
-            nc="<resources>/automatic/temperature_voxel.nc",
-            power=(
-                ["<resources>/automatic/{shapes}/generic/clipped_temp_voxel.nc"]
-                if POWER_ENABLED
-                else []
-            ),
-            heat=(
-                ["<resources>/automatic/{shapes}/generic/heat_extent.json"]
-                if HEAT_ENABLED
-                else []
-            ),
-            area_potential="<area_potential>",
-        output:
-            fraction="<resources>/automatic/{shapes}/eligibility/eligibility_fraction.tif",
-        log:
-            "<logs>/{shapes}/resample_eligibility.log",
-        benchmark:
-            "<logs>/{shapes}/resample_eligibility.benchmark.tsv"
-        conda:
-            "../envs/module.yaml"
-        script:
-            "../scripts/resample_eligibility.py"
+rule resample_power_eligibility:
+    input:
+        nc="<resources>/automatic/temperature_voxel.nc",
+        power=["<resources>/automatic/{shapes}/generic/clipped_temp_voxel.nc"],
+        heat=[],
+        area_potential="<area_potential>",
+    output:
+        fraction="<resources>/automatic/{shapes}/{scenario}/eligibility/power_fraction.tif",
+    log:
+        "<logs>/{shapes}/{scenario}/resample_power_eligibility.log",
+    conda:
+        "../envs/module.yaml"
+    script:
+        "../scripts/resample_eligibility.py"
+
+
+rule resample_heat_eligibility:
+    input:
+        nc="<resources>/automatic/temperature_voxel.nc",
+        power=[],
+        heat=["<resources>/automatic/{shapes}/{scenario}/heat_extent.json"],
+        area_potential="<area_potential>",
+    output:
+        fraction="<resources>/automatic/{shapes}/{scenario}/eligibility/heat_fraction.tif",
+    log:
+        "<logs>/{shapes}/{scenario}/resample_heat_eligibility.log",
+    conda:
+        "../envs/module.yaml"
+    script:
+        "../scripts/resample_eligibility.py"

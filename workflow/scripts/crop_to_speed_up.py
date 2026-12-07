@@ -8,9 +8,6 @@ import geopandas as gpd
 import numpy as np
 import xarray as xr
 
-if "snakemake" in dir():
-    sys.stdout = sys.stderr = open(snakemake.log[0], "w", buffering=1)
-
 
 def crop_ds_bbox_projected(ds, *, bbox, pad_m, x_name="x", y_name="y"):
     """Crop a projected dataset to a padded bounding box."""
@@ -40,7 +37,7 @@ def main():
 
     ds = xr.open_dataset(voxel_nc, chunks="auto")
 
-    gdf = _schemas.ShapeSchema.validate(
+    gdf = _schemas.validate_land_shapes(
         gpd.read_parquet(shapes_path)
         if shapes_path.suffix.lower() == ".parquet"
         else gpd.read_file(shapes_path)
@@ -68,4 +65,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.stdout = sys.stderr = open(snakemake.log[0], "w", buffering=1)
     main()

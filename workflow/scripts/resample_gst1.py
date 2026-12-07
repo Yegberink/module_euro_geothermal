@@ -11,9 +11,6 @@ from rasterio.crs import CRS
 from rasterio.transform import from_origin
 from rasterio.warp import Resampling, reproject
 
-if "snakemake" in dir():
-    sys.stdout = sys.stderr = open(snakemake.log[0], "w", buffering=1)
-
 GST1_TITLE = "GST-1: A high-resolution Global Sediment Thickness model"
 
 
@@ -124,4 +121,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.stdout = sys.stderr = open(snakemake.log[0], "w", buffering=1)
     main()

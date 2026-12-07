@@ -39,28 +39,23 @@ rule resample_gst1_sediment:
         "../scripts/resample_gst1.py"
 
 
-if POWER_ENABLED:
-
-    rule calculate_LCOE:
-        input:
-            eligibility=ELIGIBILITY_INPUT,
-            nc=rules.crop_to_speed_up.output.clipped_temp_voxel,
-            sed=rules.resample_gst1_sediment.output.sediment,
-            eff=workflow.source_path("../internal/efficiency_curves.csv"),
-            drilling_csv=DRILLING_CSV,
-        output:
-            cube="<resources>/automatic/{shapes}/{scenario}/documents/{cycle}_lcoe_cube.nc",
-        log:
-            "<logs>/{shapes}/{scenario}/{cycle}/calculate_LCOE.log",
-        conda:
-            "../envs/module.yaml"
-        params:
-            cycle=lambda wc: wc.cycle,
-            scenario=lambda wc: config["scenario"][wc.scenario],
-            include_egs=config["include_egs"],
-            drilling_cost_curve=config["drilling_cost_curve"],
-            discount_rate=config["discount_rate"],
-        message:
-            "Calculate {wildcards.cycle} geothermal potential and LCOE for {wildcards.shapes} ({wildcards.scenario})."
-        script:
-            "../scripts/calculate_LCOE.py"
+rule calculate_lcoe:
+    input:
+        eligibility=eligibility_input("power"),
+        nc=rules.crop_to_speed_up.output.clipped_temp_voxel,
+        sed=rules.resample_gst1_sediment.output.sediment,
+        eff="<efficiency_curves>",
+        drilling_csv=scenario_drilling_csv,
+    output:
+        cube="<resources>/automatic/{shapes}/{scenario}/documents/{cycle}_lcoe_cube.nc",
+    log:
+        "<logs>/{shapes}/{scenario}/{cycle}/calculate_lcoe.log",
+    conda:
+        "../envs/module.yaml"
+    params:
+        cycle=lambda wc: wc.cycle,
+        scenario=power_scenario,
+    message:
+        "Calculate {wildcards.cycle} geothermal potential and LCOE for {wildcards.shapes} ({wildcards.scenario})."
+    script:
+        "../scripts/calculate_lcoe.py"

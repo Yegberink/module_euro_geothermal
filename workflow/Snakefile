@@ -15,7 +15,10 @@ pathvars:
     area_potential="<resources>/user/{shapes}/area_potential_geothermal.tif",
     shapes="<resources>/user/{shapes}/shapes.parquet",
     district_heating="<resources>/user/{shapes}/areas.parquet",
+    efficiency_curves="<resources>/user/efficiency_curves/{cycle}_efficiency_curves.csv",
     # Module results
+    power_regions="<results>/{shapes}/{scenario}/power_regions.parquet",
+    heat_regions="<results>/{shapes}/{scenario}/heat_regions.parquet",
     geothermal_regions="<results>/{shapes}/{scenario}/geothermal_regions.parquet",
 
 
@@ -31,17 +34,12 @@ with open(workflow.source_path("internal/settings.yaml"), "r") as f:
 
 wildcard_constraints:
     shapes="[A-Za-z0-9][A-Za-z0-9_-]*",
-    cycle="orc|flash|kalina",
-    scenario="|".join(re.escape(name) for name in config["scenario"]),
+    cycle="|".join(config.get("which_cycles", [])),
+    scenario="|".join(config["scenario"]),
 
 
 # Add all your includes here.
 include: "rules/_utils.smk"
-
-
-additional_config_validation()
-
-
 include: "rules/automatic.smk"
 include: "rules/lcoe.smk"
 include: "rules/heat.smk"
@@ -54,9 +52,9 @@ include: "rules/spatial_aggregation.smk"
 # explicitly used as a script or input in a snakemake rule.
 workflow.source_path("scripts/_schemas.py")
 workflow.source_path("scripts/_plots.py")
-workflow.source_path("scripts/_heat.py")
+workflow.source_path("scripts/_spatial.py")
 workflow.source_path("scripts/_economics.py")
-workflow.source_path("scripts/_eligibility.py")
+workflow.source_path("scripts/_aggregation.py")
 
 
 rule all:

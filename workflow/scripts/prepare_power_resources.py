@@ -1,4 +1,4 @@
-"""Reduce depth-resolved geothermal cubes to declared 2-D rasters."""
+"""Select least-cost power depths and produce raster and regional resources."""
 
 import sys
 
@@ -6,9 +6,8 @@ import _plots
 import numpy as np
 import rioxarray  # noqa: F401  Register the xarray ``rio`` accessor.
 import xarray as xr
-
-if "snakemake" in dir():
-    sys.stdout = sys.stderr = open(snakemake.log[0], "w", buffering=1)
+from _aggregation import aggregate_power
+from _spatial import write_raster
 
 
 def _ensure_raster_metadata(
@@ -58,15 +57,16 @@ def aggregate_3d_to_2d_lcoe_min(ds: xr.Dataset, depth_dim: str) -> xr.Dataset:
         coords={"x": ds["x"], "y": ds["y"]},
         attrs=dict(ds.attrs),
     )
+    out["specific_capex_2d"].attrs.update(ds["specific_capex"].attrs)
     out["lcoe_2d"].attrs.update(lcoe.attrs)
     out["potential_2d"].attrs.update(potential.attrs)
     return out
 
 
 def main():
-    """Reduce all requested cubes and render the model figures."""
+    """Select power resources, render maps, and aggregate regional capacity."""
     cycles = snakemake.params.cycles
-    max_depth = float(snakemake.params.scenario["max_depth"])
+    max_depth_m = float(snakemake.params.scenario["resource"]["max_depth_m"])
 
     lcoe_maps = {}
     potential_maps = {}
@@ -94,25 +94,39 @@ def main():
                     capex_path,
                 ),
             ):
-                raster.rio.write_nodata(np.nan).rio.to_raster(path, compress="deflate")
+                write_raster(raster, path, raster.attrs["units"])
 
     _plots.make_resource_overview(
         maps=lcoe_maps,
         cycles=cycles,
         out_path=snakemake.output.overview_fig,
         shapes_path=snakemake.input.shapes,
-        max_depth=max_depth,
+        max_depth_m=max_depth_m,
     )
     _plots.make_resource_overview(
         maps=potential_maps,
         cycles=cycles,
         out_path=snakemake.output.potential_overview_fig,
         shapes_path=snakemake.input.shapes,
-        max_depth=max_depth,
+        max_depth_m=max_depth_m,
         potential=True,
         selection_costs=lcoe_maps,
     )
 
+    aggregate_power(
+        shapes=snakemake.input.shapes,
+        lcoe_tifs=snakemake.output.lcoe_tifs,
+        pot_tifs=snakemake.output.pot_tifs,
+        capex_tifs=snakemake.output.capex_tifs,
+        cycles=cycles,
+        settings=snakemake.params.aggregation,
+        max_depth_m=max_depth_m,
+        geoparquet=snakemake.output.geoparquet,
+        regional_fig=snakemake.output.regional_fig,
+        power_paths=snakemake.output.power,
+    )
+
 
 if __name__ == "__main__":
+    sys.stdout = sys.stderr = open(snakemake.log[0], "w", buffering=1)
     main()

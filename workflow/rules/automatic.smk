@@ -10,7 +10,7 @@ rule download_stable_dataset:
     log:
         "<logs>/automatic/download_stable_dataset_{dataset}.log",
     wildcard_constraints:
-        dataset="|".join(re.escape(name) for name in AUTOMATIC_DATASETS) or "(?!)",
+        dataset="|".join(re.escape(name) for name in AUTOMATIC_DATASETS),
     conda:
         "../envs/module.yaml"
     params:
