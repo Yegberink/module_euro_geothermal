@@ -30,4 +30,3 @@ alongside the conversion constants in that script.
   Stanford University, SGP-TR-229.
   [Paper](https://pangea.stanford.edu/ERE/db/GeoConf/papers/SGW/2025/Akindipe.pdf).
   Describes the revised 2025 baseline and compares it with the GeoVision baseline.
-
