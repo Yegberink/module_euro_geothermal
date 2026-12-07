@@ -1,2 +1,133 @@
-# A minimal example of how to configure this module
-dummy_text: This is a user input.
+crs:
+  projected: EPSG:3035
+eligibility:
+  enabled: true
+which_cycles:
+- orc
+- flash
+- kalina
+aggregation:
+  method: cutoff
+  n_quantiles: 4
+  lcoe_bins_eur_per_mwh:
+  - 0-50
+  - 50-100
+  - 100-150
+  - 150-200
+  - 200-250
+  lcoe_cutoff_eur_per_mwh: 75.0
+scenario:
+  low:
+    resource:
+      include_egs: true
+      max_depth_m: 3000
+      egs_cutoff_m: 2000.0
+      well_spacing_km: 2.0
+      flow_kg_per_s:
+        egs: 42.0
+        conventional: 70.0
+    economics:
+      discount_rate: 0.075
+      lifetime_years: 20.0
+      fixed_om_fraction_per_year: 0.02
+      drilling_cost_curve: thermogis
+      capex_meur_per_doublet:
+        stimulation: 10.0
+        pump: 0.78
+    power:
+      capacity_factor: 0.6
+      parasitic_fraction: 0.6
+      min_delta_t_celsius: 13.0
+      technologies:
+        orc:
+          plant_capex_eur_per_kwe: 2571.4
+          turbine_outlet_celsius: 91.0
+        flash:
+          plant_capex_eur_per_kwe: 1986.4
+          turbine_outlet_celsius: 195.0
+        kalina:
+          plant_capex_eur_per_kwe: 2827.5
+          turbine_outlet_celsius: 104.0
+    district_heating:
+      production_celsius: 80.0
+      reinjection_celsius: 40.0
+      plant_capex_eur_per_kwth: 234.0
+      capacity_factor: 0.88
+      network_buffer_km: 10.0
+      allow_cross_region_supply: true
+  medium:
+    resource:
+      include_egs: true
+      max_depth_m: 6000
+      egs_cutoff_m: 3000.0
+      well_spacing_km: 1.5
+      flow_kg_per_s:
+        egs: 60.0
+        conventional: 100.0
+    economics:
+      discount_rate: 0.075
+      lifetime_years: 30.0
+      fixed_om_fraction_per_year: 0.015
+      drilling_cost_curve: thermogis
+      capex_meur_per_doublet:
+        stimulation: 3.0
+        pump: 0.6
+    power:
+      capacity_factor: 0.88
+      parasitic_fraction: 0.21
+      min_delta_t_celsius: 10.0
+      technologies:
+        orc:
+          plant_capex_eur_per_kwe: 1978.0
+          turbine_outlet_celsius: 70.0
+        flash:
+          plant_capex_eur_per_kwe: 1528.0
+          turbine_outlet_celsius: 150.0
+        kalina:
+          plant_capex_eur_per_kwe: 2175.0
+          turbine_outlet_celsius: 80.0
+    district_heating:
+      production_celsius: 80.0
+      reinjection_celsius: 40.0
+      plant_capex_eur_per_kwth: 234.0
+      capacity_factor: 0.88
+      network_buffer_km: 10.0
+      allow_cross_region_supply: true
+  high:
+    resource:
+      include_egs: true
+      max_depth_m: 9000
+      egs_cutoff_m: 5000.0
+      well_spacing_km: 0.8
+      flow_kg_per_s:
+        egs: 78.0
+        conventional: 130.0
+    economics:
+      discount_rate: 0.075
+      lifetime_years: 40.0
+      fixed_om_fraction_per_year: 0.008
+      drilling_cost_curve: thermogis
+      capex_meur_per_doublet:
+        stimulation: 1.03
+        pump: 0.42
+    power:
+      capacity_factor: 0.91
+      parasitic_fraction: 0.02
+      min_delta_t_celsius: 7.0
+      technologies:
+        orc:
+          plant_capex_eur_per_kwe: 1384.6
+          turbine_outlet_celsius: 49.0
+        flash:
+          plant_capex_eur_per_kwe: 1069.6
+          turbine_outlet_celsius: 105.0
+        kalina:
+          plant_capex_eur_per_kwe: 1522.5
+          turbine_outlet_celsius: 56.0
+    district_heating:
+      production_celsius: 80.0
+      reinjection_celsius: 40.0
+      plant_capex_eur_per_kwth: 234.0
+      capacity_factor: 0.88
+      network_buffer_km: 10.0
+      allow_cross_region_supply: true

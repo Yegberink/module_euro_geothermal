@@ -5,46 +5,76 @@ pathvars:
   snakemake_defaults:
     logs:
       default: "<logs>"
-      description: location of snakemake log files.
+      description: Location of rule log files.
     resources:
       default: "<resources>"
-      description: "location of module resource (input) files."
+      description: Location of module resource files.
     results:
       default: "<results>"
-      description: "location of module result (output) files."
+      description: Location of module result files.
   user_resources:
-    user_message:
-      default: "<resources>/user/user_message.md"
-      description: Example file emulating external files requested from a user.
+    efficiency_curves:
+      default: "<resources>/user/efficiency_curves/{cycle}_efficiency_curves.csv"
+      description: |
+        Required for every cycle selected in which_cycles when power is requested.
+        CSV with exactly two numeric columns: temperature_celsius and efficiency.
+        Supply at least two finite points with unique, strictly increasing temperatures
+        and efficiencies between 0 and 1 inclusive. Values outside the temperature range
+        are excluded from electricity calculations; curves are shared across scenarios.
+    area_potential:
+      default: "<resources>/user/{shapes}/area_potential_geothermal.tif"
+      description: Area-potential module output in available square metres per pixel on a square WGS84 grid. Required when eligibility is enabled.
+    shapes:
+      default: "<resources>/user/{shapes}/shapes.parquet"
+      description: |
+        GeoParquet polygons used to crop and aggregate geothermal potential.
+        The file must declare a CRS and contain these columns:
+        - `shape_id`: unique, non-null identifier for each output region.
+        - `geometry`: valid Polygon or MultiPolygon geometry.
+        - `shape_class`: required classification containing at least one `land` region.
+        Only `land` regions are used in calculations and aggregation.
+    district_heating:
+      default: "<resources>/user/{shapes}/areas.parquet"
+      description: |
+        Required for heat_regions and geothermal_regions outputs. GeoParquet with a declared CRS:
+        - `area_id`: unique, non-null network identifier.
+        - `heat_potential_mwh_per_year`: finite, nonnegative connected annual demand.
+        - `geometry`: valid Polygon or MultiPolygon geometry.
   results:
-    combined_text:
-      default: "<results>/combined_text.md"
-      description: Example file emulating module results.
-
-# Wildcard example:
-#
-# pathvars:
-#   snakemake_defaults:
-#     logs:
-#       default: "<logs>"
-#       description: location of rule log files.
-#     resources:
-#       default: "<resources>"
-#       description: "location of module resource files."
-#     results:
-#       default: "<results>"
-#       description: "location of module results."
-#   user_resources:
-#     shapes:
-#       default: "<resources>/user/{shapes}/shapes.parquet"
-#       description: region-specific polygons to process.
-#     proxy:
-#       default: "<resources>/user/proxy.tiff"
-#       description: global proxy raster file.
-#   results:
-#     capacity:
-#       default: "<results>/{shapes}/{scenario}/capacity.parquet"
-#       description: Module results
-# wildcards:
-#   shapes: resolution case
-#   scenario: configured scenario case
+    power_regions:
+      default: "<results>/{shapes}/{scenario}/power_regions.parquet"
+      description: |
+        Standalone electricity potential by region, technology, and price bin. Requires power settings and efficiency curves,
+        but no district-heating settings or networks. Uses the regional table columns described
+        under geothermal_regions, with carrier=power, category=power, and potential in MW_e.
+    heat_regions:
+      default: "<results>/{shapes}/{scenario}/heat_regions.parquet"
+      description: |
+        Standalone allocated district-heating supply by consuming region. Requires district-heating settings and networks, but no power settings
+        or efficiency curves. Uses the regional table columns described under geothermal_regions,
+        with carrier=heat, category=heat, and potential in MWh_th/year.
+    geothermal_regions:
+      default: "<results>/{shapes}/{scenario}/geothermal_regions.parquet"
+      description: |
+        Combined resource alternatives requiring both power and district-heating inputs.
+        Power is partitioned into remaining and contested capacity using the allocated heat
+        fraction. Heat is contested when its source supports any price-eligible power cycle.
+        Regional tables use the input shapes' CRS and these columns:
+        - `shape_id`: string form of the input `shape_id`.
+        - `category`: power, heat, or contested resource alternative.
+        - `carrier`: power or heat.
+        - `technology`: conversion cycle or geothermal_heat.
+        - `price_bin`: readable LCOE interval identifier, or all for heat.
+        - `bin_left`: lower LCOE bound in EUR2020/MWh; null for cutoff and heat.
+        - `bin_right`: upper LCOE bound in EUR2020/MWh; null for heat.
+        - `potential`: net electric capacity or annual heat supplied to the consuming region.
+        - `potential_unit`: MW_e for power or MWh_th/year for heat.
+        - `mean_specific_capex_power`: capacity-weighted investment in EUR2020/kW_e of net electrical capacity; null for heat.
+        - `mean_specific_capex_heat`: supplied-energy-weighted investment in EUR2020/kW_th of useful thermal capacity; null for power or zero heat supply.
+        - `mean_network_distance_m`: supplied-energy-weighted cell-to-network distance in metres; null for power or zero heat supply.
+        - `n_cells`: contributing raster-cell count.
+        - `geometry`: aggregation-region polygon.
+wildcards:
+  cycle: User-defined electricity technology selected in which_cycles, matching a configured technology and efficiency-curve filename.
+  shapes: Name of the provided shape set.
+  scenario: User-defined model parameter scenario from the scenario configuration mapping.

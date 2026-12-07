@@ -1,4 +1,36 @@
-module_euro_geothermal:
-  dummy_text: >-
-    Configuration values (like this one) are also external to the module!
-    This gives users a lot of flexibility in how they apply your methodology to solve their particular needs.
+module_geothermal:
+  crs:
+    projected: EPSG:3035
+  eligibility:
+    enabled: false
+  which_cycles:
+  - orc
+  aggregation:
+    method: cutoff
+    lcoe_cutoff_eur_per_mwh: 1500
+  scenario:
+    medium:
+      resource:
+        include_egs: true
+        max_depth_m: 3000
+        egs_cutoff_m: 3000.0
+        well_spacing_km: 1.5
+        flow_kg_per_s:
+          egs: 60.0
+          conventional: 100.0
+      economics:
+        discount_rate: 0.075
+        lifetime_years: 30.0
+        fixed_om_fraction_per_year: 0.015
+        drilling_cost_curve: thermogis
+        capex_meur_per_doublet:
+          stimulation: 3.0
+          pump: 0.6
+      power:
+        capacity_factor: 0.88
+        parasitic_fraction: 0.21
+        min_delta_t_celsius: 10.0
+        technologies:
+          orc:
+            plant_capex_eur_per_kwe: 1978.0
+            turbine_outlet_celsius: 70.0

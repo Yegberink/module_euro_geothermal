@@ -1,0 +1,27 @@
+name: module
+channels:
+- conda-forge
+- bioconda
+- nodefaults
+dependencies:
+- python >=3.12
+- rasterio >=1.5.0
+- xarray >=2026.2.0
+- scipy >=1.17.0
+- geopandas >=1.1.2
+- pyarrow >=23.0.0
+- pandas >=2.3.0
+- pandera-geopandas >=0.24.0
+- dask >=2026.1.1
+- rioxarray >=0.23.0
+- affine >=2.4.0
+- matplotlib >=3.10.8
+- cycler >=0.12.1
+- curl >=8.21.0
+- gregor >=0.1
+- netcdf4 >=1.7.2
+- numpy >=2.3
+- seaborn >=0.13
+- pyproj >=3.7
+- pyogrio >=0.11
+- gdal >=3.12
